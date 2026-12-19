@@ -1,0 +1,6 @@
+body { display: flex; flex-direction: column; min-height: 100vh; }
+main { flex: 1; }
+.form-page { max-width: 44rem; }
+.sign-in { max-width: 24rem; }
+.record-image { max-width: 8rem; }
+.text-prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }

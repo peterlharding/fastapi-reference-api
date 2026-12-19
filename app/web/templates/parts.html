@@ -1,0 +1,73 @@
+{# Showing and editing one field of a record, by its kind. #}
+
+{% macro value(field, row, labels) -%}
+  {%- set v = row[field.name] -%}
+  {%- if v is none -%}
+  {%- elif field.kind == "bool" -%}{{ "Yes" if v else "No" }}
+  {%- elif field.kind == "money" -%}{{ v | money }}
+  {%- elif field.kind in ("date", "datetime") -%}<span class="text-nowrap">{{ v | date }}</span>
+  {%- elif field.kind == "choice" -%}{{ v | capitalize }}
+  {%- elif field.kind == "ref" -%}<a href="/{{ field.ref }}/{{ v }}">{{ labels[field.name][v] }}</a>
+  {%- elif field.kind == "image" -%}<img class="record-image border" src="{{ v }}" alt="">
+  {%- elif field.kind == "area" -%}<div class="text-prewrap">{{ v }}</div>
+  {%- else -%}{{ v }}
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro number(field) %}{{ " text-end" if field.kind in ("int", "money") }}{% endmacro %}
+
+{% macro problem_text(name, errors) %}
+{% if name in errors %}<div class="invalid-feedback" id="{{ name }}-problem">{{ errors[name] }}</div>{% endif %}
+{% endmacro %}
+
+{% macro problem_attrs(name, errors) -%}
+  {%- if name in errors %} aria-invalid="true" aria-describedby="{{ name }}-problem"{% endif -%}
+{%- endmacro %}
+
+{% macro input(field, value, choices, errors) %}
+{% set bad = " is-invalid" if field.name in errors %}
+{% set attrs = problem_attrs(field.name, errors) %}
+<div class="row mb-3">
+  {% if field.kind == "bool" %}
+  <div class="col-sm-9 offset-sm-3">
+    <div class="form-check form-switch">
+      <input class="form-check-input{{ bad }}" type="checkbox" role="switch" id="{{ field.name }}" name="{{ field.name }}"{{ " checked" if value }}{{ attrs }}>
+      <label class="form-check-label" for="{{ field.name }}">{{ field.label }}</label>
+      {{ problem_text(field.name, errors) }}
+    </div>
+  </div>
+  {% else %}
+  <label class="col-sm-3 col-form-label" for="{{ field.name }}">{{ field.label }}{% if field.required %}<span class="text-danger" aria-hidden="true"> *</span>{% endif %}</label>
+  <div class="col-sm-9">
+    {% if field.kind in ("choice", "ref") %}
+    <select class="form-select{{ bad }}" id="{{ field.name }}" name="{{ field.name }}"{{ " required" if field.required }}{{ attrs }}>
+      <option value="">{{ "Choose " ~ ("an " if field.label[0] in "AEIO" else "a ") ~ field.label | lower if field.required else "-" }}</option>
+      {% if field.kind == "choice" %}
+      {% for choice in field.choices %}
+      <option value="{{ choice }}"{{ " selected" if choice == value }}>{{ choice | capitalize }}</option>
+      {% endfor %}
+      {% else %}
+      {% for id, label in choices[field.name].items() %}
+      <option value="{{ id }}"{{ " selected" if id | string == value | string }}>{{ label }}</option>
+      {% endfor %}
+      {% endif %}
+    </select>
+    {% elif field.kind == "area" %}
+    <textarea class="form-control{{ bad }}" id="{{ field.name }}" name="{{ field.name }}" rows="5"{{ attrs }}>{{ value if value is not none }}</textarea>
+    {% else %}
+    <input class="form-control{{ bad }}" id="{{ field.name }}" name="{{ field.name }}" value="{{ value if value is not none }}" autocomplete="off"
+      {%- if field.kind == "date" %} type="date"
+      {%- elif field.kind == "int" %} type="number" step="1"{% if field.minimum is not none %} min="{{ field.minimum }}"{% endif %}{% if field.maximum is not none %} max="{{ field.maximum }}"{% endif %}
+      {%- elif field.kind == "money" %} type="number" step="0.01" min="0"
+      {%- elif field.max %} type="text" maxlength="{{ field.max }}"
+      {%- else %} type="text"{% endif %}{{ " required" if field.required }}{{ attrs }}>
+    {% endif %}
+    {{ problem_text(field.name, errors) }}
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro problem_box(problem) %}
+{% if problem %}<div class="alert alert-danger" role="alert">{{ problem }}</div>{% endif %}
+{% endmacro %}

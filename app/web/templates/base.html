@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} - {{ app_name }}</title>
+  <link rel="icon" href="/static/favicon.svg?v={{ version }}" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/vendor/bootstrap.min.css?v={{ version }}">
+  <link rel="stylesheet" href="/static/site.css?v={{ version }}">
+  <script src="/static/vendor/bootstrap.bundle.min.js?v={{ version }}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  {% if user %}
+  <nav class="navbar navbar-expand-md bg-dark" data-bs-theme="dark" aria-label="Main">
+    <div class="container-fluid">
+      <a class="navbar-brand" href="/">{{ app_name }}</a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#menu"
+              aria-controls="menu" aria-expanded="false" aria-label="Menu"><span class="navbar-toggler-icon"></span></button>
+      <div class="collapse navbar-collapse" id="menu">
+        <ul class="navbar-nav me-auto">
+          {% for item in menu %}
+          {% set here = path == "/" ~ item.route or path.startswith("/" ~ item.route ~ "/") %}
+          <li class="nav-item">
+            <a class="nav-link{{ " active" if here }}" href="/{{ item.route }}"{{ ' aria-current="page"' | safe if here }}>{{ item.title }}</a>
+          </li>
+          {% endfor %}
+        </ul>
+        <ul class="navbar-nav">
+          <li class="nav-item dropdown">
+            <button class="nav-link dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">{{ user.username }}</button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="/account">Your account</a></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><form method="post" action="/sign-out"><button class="dropdown-item">Sign Out</button></form></li>
+            </ul>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </nav>
+  {% endif %}
+
+  <main class="container py-4">
+    {% if done %}
+    <div class="alert alert-success py-2" role="status">{{ done }}</div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="border-top bg-body-tertiary px-3 py-2 small text-body-secondary">{{ app_name }} v{{ version }}</footer>
+</body>
+</html>

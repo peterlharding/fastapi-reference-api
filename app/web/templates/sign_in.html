@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "parts.html" import problem_box %}
+{% block head %}<script src="/static/passkeys.js?v={{ version }}" type="module"></script>{% endblock %}
+{% block content %}
+<div class="card sign-in mx-auto mt-5">
+  <div class="card-body p-4">
+    <h1 class="h4 mb-4">{{ app_name }}</h1>
+    {{ problem_box(problem) }}
+    <div class="alert alert-danger" role="alert" id="passkey-problem" hidden></div>
+    <form method="post" action="/sign-in">
+      <input type="hidden" name="next" value="{{ next }}">
+      <div class="mb-3">
+        <label class="form-label" for="username">Username</label>
+        <input class="form-control" id="username" name="username" value="{{ username }}" autocomplete="username webauthn" autocapitalize="none" spellcheck="false" maxlength="255" required{{ " autofocus" if not username }}>
+      </div>
+      <div class="mb-4">
+        <label class="form-label" for="password">Password</label>
+        <input class="form-control" type="password" id="password" name="password" autocomplete="current-password" maxlength="1024" required{{ " autofocus" if username }}>
+      </div>
+      <button class="btn btn-primary w-100">Sign In</button>
+    </form>
+    <button class="btn btn-outline-secondary w-100 mt-3" type="button" id="passkey-sign-in" data-next="{{ next }}" hidden>Sign In with a passkey</button>
+  </div>
+</div>
+{% endblock %}

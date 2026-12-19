@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "parts.html" import problem_attrs, problem_box, problem_text %}
+{% block head %}<script src="/static/passkeys.js?v={{ version }}" type="module"></script>{% endblock %}
+{% macro password(name, label, autocomplete, id, errors) %}
+<div class="mb-3">
+  <label class="form-label" for="{{ id }}">{{ label }}</label>
+  <input class="form-control{{ " is-invalid" if name in errors }}" type="password" id="{{ id }}" name="{{ name }}" autocomplete="{{ autocomplete }}" required{{ problem_attrs(name, errors) }}>
+  {{ problem_text(name, errors) }}
+</div>
+{% endmacro %}
+{% block content %}
+<div class="form-page">
+  <h1 class="h3 mb-3">Your account</h1>
+  {{ problem_box(problem) }}
+  <p>Signed in as <strong>{{ user.username }}</strong>, with the {{ user.role }} role.</p>
+
+  <h2 class="h5 mt-4">Passkeys</h2>
+  <p class="text-body-secondary">Sign in with your fingerprint, face or device PIN instead of your password.</p>
+  {% for passkey in passkeys %}
+  <div class="d-flex align-items-center border-top py-2">
+    <div class="me-auto">{{ passkey.name }}<div class="small text-body-secondary">Added {{ passkey.created_at | date }}, {{ "last used " ~ (passkey.last_used_at | date) if passkey.last_used_at else "never used" }}</div></div>
+    <form method="post" action="/account/passkeys/{{ passkey.id }}/delete"><button class="btn btn-sm btn-outline-danger" aria-label="Remove {{ passkey.name }}">Remove</button></form>
+  </div>
+  {% endfor %}
+  <div class="alert alert-danger" role="alert" id="passkey-problem" hidden></div>
+  <form id="passkey-add" class="border-top pt-3" hidden>
+    <div class="mb-3">
+      <label class="form-label" for="passkey-name">Name</label>
+      <input class="form-control" id="passkey-name" name="name" maxlength="60" placeholder="e.g. My laptop" autocomplete="off" required>
+    </div>
+    {{ password("current_password", "Current password", "current-password", "passkey-password", {}) }}
+    <button class="btn btn-primary">Add a passkey</button>
+  </form>
+
+  <h2 class="h5 mt-5">Password</h2>
+  <form method="post" action="/account/password">
+    <input type="text" name="username" value="{{ user.username }}" autocomplete="username" hidden>
+    {{ password("current_password", "Current password", "current-password", "current_password", errors) }}
+    {{ password("new_password", "New password", "new-password", "new_password", errors) }}
+    <p class="form-text">At least 12 characters. Changing it ends your other sessions.</p>
+    <button class="btn btn-primary">Change password</button>
+  </form>
+
+  <h2 class="h5 mt-5">Other devices</h2>
+  <form method="post" action="/account/sign-out-everywhere">
+    <button class="btn btn-outline-danger">Sign Out Everywhere</button>
+  </form>
+</div>
+{% endblock %}

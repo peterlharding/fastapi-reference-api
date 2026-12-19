@@ -1,0 +1,32 @@
+# Postgres for development and for the tests.  The ports and the password come from .env, as the app's settings do.
+name: ${COMPOSE_NAME:-fastapi-reference-api}
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: ${DB_NAME:-fastapi_reference}
+      POSTGRES_USER: ${DB_USER:-fastapi_reference}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+    ports: ["127.0.0.1:${DB_PORT:-5470}:5432"]
+    volumes: ["db:/var/lib/postgresql"]
+    healthcheck: &ready
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 1s
+      retries: 60
+
+  # In memory, with durability off: fast, and gone when it stops.
+  test-db:
+    image: postgres:18
+    profiles: [test]
+    command: ["-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    environment:
+      POSTGRES_DB: test
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+    ports: ["127.0.0.1:${TEST_DB_PORT:-5471}:5432"]
+    tmpfs: [/var/lib/postgresql]
+    healthcheck: *ready
+
+volumes:
+  db:

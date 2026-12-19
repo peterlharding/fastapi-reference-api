@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="h3 mb-4">{{ app_name }}</h1>
+<div class="row g-3">
+  {% for item in menu %}
+  <div class="col-sm-6 col-lg-3">
+    <a class="card h-100 text-decoration-none" href="/{{ item.route }}">
+      <div class="card-body"><h2 class="h5 card-title mb-1">{{ item.title }}</h2><span class="text-body-secondary">View {{ item.nouns }}</span></div>
+    </a>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "parts.html" import value, number %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+  <h1 class="h3 mb-0 me-auto">{{ title }}</h1>
+  <a class="btn btn-outline-secondary" href="/{{ spec.route }}">All {{ spec.nouns }}</a>
+  {% if may_delete %}<a class="btn btn-outline-danger" href="/{{ spec.route }}/{{ row.id }}/delete">Delete...</a>{% endif %}
+  {% if may_write %}<a class="btn btn-primary" href="/{{ spec.route }}/{{ row.id }}/edit">Edit</a>{% endif %}
+</div>
+<dl class="row">
+  <dt class="col-sm-3">Id</dt><dd class="col-sm-9">{{ row.id }}</dd>
+  {% for field in spec.fields %}
+  <dt class="col-sm-3">{{ field.label }}</dt><dd class="col-sm-9">{{ value(field, row, labels) or "-" }}</dd>
+  {% endfor %}
+</dl>
+{% for part in related %}
+<h2 class="h5 mt-4">{{ part.title }}</h2>
+{% if part.rows %}
+<div class="table-responsive">
+  <table class="table table-striped align-middle">
+    <thead>
+      <tr><th scope="col" class="text-end">Id</th>{% for field in part.fields %}<th scope="col" class="{{ number(field) | trim }}">{{ field.label }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% for other in part.rows %}
+      <tr>
+        <td class="text-end"><a href="/{{ part.spec.route }}/{{ other.id }}" aria-label="View {{ part.spec.heading(other) }}">{{ other.id }}</a></td>
+        {% for field in part.fields %}<td class="{{ number(field) | trim }}">{{ value(field, other, part.labels) }}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if part.total is not none %}<p class="text-end fw-semibold pe-2">Total {{ part.total | money }}</p>{% endif %}
+{% else %}
+<p class="text-body-secondary">None.</p>
+{% endif %}
+{% endfor %}
+{% endblock %}

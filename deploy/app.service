@@ -1,0 +1,44 @@
+# Runs the app under systemd: copy it to /etc/systemd/system, named for the app, and replace
+#
+#     app                     the user it runs as, and the folder under /srv it is deployed to
+#     8700                    the port nginx passes requests to
+#     Australia/Melbourne     the users' time zone: "today", and the times pages show, are in it
+#
+# /srv/app/.env holds the settings (.env.example), and only that user should be able to read it: chmod 600.
+# To deploy: git pull, uv sync --frozen --no-dev, .venv/bin/alembic -c db/alembic.ini upgrade head, then restart.
+
+[Unit]
+Description=The app
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=app
+Group=app
+WorkingDirectory=/srv/app
+Environment=TZ=Australia/Melbourne
+Environment=PYTHONDONTWRITEBYTECODE=1
+# The client's address is taken from X-Forwarded-For only when nginx, on this machine, says so.
+ExecStart=/srv/app/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8700 --workers 2 \
+    --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header
+Restart=on-failure
+RestartSec=2
+
+# It needs its own files, to read, and the network.  An app that keeps uploads adds ReadWritePaths= for them.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

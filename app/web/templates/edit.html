@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "parts.html" import input, problem_attrs, problem_box, problem_text %}
+{% block content %}
+<div class="form-page">
+  <h1 class="h3 mb-4">{{ title }}</h1>
+  {{ problem_box(problem) }}
+  <form method="post">
+    {% for field in spec.editable %}{{ input(field, shown[field.name] if field.name in shown else none, choices, errors) }}{% endfor %}
+    {% if spec.password %}
+    <div class="row mb-3">
+      <label class="col-sm-3 col-form-label" for="password">Password{% if not row %}<span class="text-danger" aria-hidden="true"> *</span>{% endif %}</label>
+      <div class="col-sm-9">
+        <input class="form-control{{ " is-invalid" if "password" in errors }}" type="password" id="password" name="password" autocomplete="new-password"{{ " required" if not row }}{{ problem_attrs("password", errors) }}>
+        {{ problem_text("password", errors) }}
+        <div class="form-text">{{ "Leave it empty to keep the one they have. A new one signs them out everywhere." if row else "At least 12 characters." }}</div>
+      </div>
+    </div>
+    {% endif %}
+    <div class="row">
+      <div class="col-sm-9 offset-sm-3 d-flex gap-2">
+        <button class="btn btn-primary">Save</button>
+        <a class="btn btn-outline-secondary" href="{{ cancel }}">Cancel</a>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}

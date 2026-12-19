@@ -1,0 +1,55 @@
+[project]
+name = "fastapi-reference-api"
+version = "0.0.0"
+description = "A FastAPI back end, with an optional website, to start new ones from"
+requires-python = ">=3.14"
+dependencies = [
+    "alembic>=1.20",
+    "argon2-cffi>=25.1",
+    "fastapi>=0.168",
+    "jinja2>=3.1",                  # website
+    "psycopg[binary]>=3.3",
+    "pydantic-settings>=2.16",
+    "pyjwt>=2.15",
+    "python-multipart>=0.0.20",     # website
+    "sqlalchemy>=2.1",
+    "uvicorn[standard]>=0.56",
+    "webauthn>=3.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.0",                  # not httpx: Starlette's TestClient deprecates it
+    "pytest>=9.2",
+    "ruff>=0.17",
+    "ty>=1.4",
+]
+
+[tool.uv]
+package = false
+# Nothing published in the last week: a hijacked release is usually found and withdrawn within days.
+exclude-newer = "7 days"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "scripts"]
+filterwarnings = ["error"]
+
+[tool.ty.environment]
+root = [".", "scripts"]
+
+[tool.ruff]
+src = [".", "scripts"]
+line-length = 120
+extend-include = ["bin/new-app"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "C4", "PT", "DTZ", "T20"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]       # asserts, and made-up passwords
+"scripts/**" = ["T20", "E402"]              # they print, and set the path before importing the app
+"bin/**" = ["T20", "S603", "S607"]

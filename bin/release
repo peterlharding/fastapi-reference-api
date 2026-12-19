@@ -1,0 +1,302 @@
+#!/usr/bin/env bash
+# bin/release - versioning for an app repository: an Xcode app, an npm (package.json) web app or a Python (pyproject.toml) app.
+# Installed from the claude-home plh:versioning skill; update it there, not here.
+#
+# Xcode: the project holds the version. MARKETING_VERSION is a semantic version (X.Y.Z) and
+# CURRENT_PROJECT_VERSION is an integer build number that only goes up.
+# npm: "version" in package.json (and package-lock.json, if any) is the semantic version; no build number.
+# Python: "version" under [project] in pyproject.toml (and the project's entry in uv.lock, if any); no build number.
+# Exactly one .xcodeproj at the root means Xcode; otherwise a package.json at the root means npm, and a pyproject.toml Python.
+# CHANGELOG.md is the developer history, with every change recorded under [Unreleased].
+# release_notes/next.md collects plain-language notes for testers and users, and each release
+# turns it into release_notes/vX.Y.Z.md (for an Xcode app, ready for TestFlight or the App Store).
+#
+# Usage:
+#   bin/release check                 verify the version, changelog, release notes and tags agree
+#   bin/release patch|minor|major     cut a release: bump, date, commit and tag (never pushes)
+#   bin/release init                  first-time setup in a repo with no CHANGELOG.md
+#
+#   patch: fixes only
+#   minor: new features or changed behaviour
+#   major: breaking changes, such as saved data that needs migrating or a new minimum OS or browser
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "$REPO"
+CHANGELOG=CHANGELOG.md
+NOTES_DIR=release_notes
+NEXT="$NOTES_DIR/next.md"
+die() { echo "bin/release: $*" >&2; exit 1; }
+
+shopt -s nullglob
+projects=(*.xcodeproj)
+if [ "${#projects[@]}" -eq 1 ]; then
+  KIND=xcode
+  PBX="${projects[0]}/project.pbxproj"
+  APP="${projects[0]%.xcodeproj}"
+  VERSION_FILES=("$PBX")
+  NOTES_FOR='ready to paste into TestFlight "What to Test" or App Store "What'"'"'s New"'
+elif [ "${#projects[@]}" -eq 0 ] && [ -f package.json ]; then
+  KIND=npm
+  command -v node >/dev/null || die "node is needed to read and write package.json"
+  APP="$(sed -n 's/^# \(.*\)/\1/p' README.md 2>/dev/null | head -1)"
+  [ -n "$APP" ] || APP="$(node -p 'require("./package.json").name')"
+  VERSION_FILES=(package.json)
+  [ -f package-lock.json ] && VERSION_FILES+=(package-lock.json)
+  NOTES_FOR='for the people who use the app'
+elif [ "${#projects[@]}" -eq 0 ] && [ -f pyproject.toml ]; then
+  KIND=python
+  PROJECT="$(awk '/^\[/ { f = ($0 == "[project]") } f && /^name *=/ { gsub(/^name *= *"|".*$/, ""); print; exit }' pyproject.toml)"
+  [ -n "$PROJECT" ] || die "pyproject.toml has no name under [project]"
+  APP="$(sed -n 's/^# \(.*\)/\1/p' README.md 2>/dev/null | head -1)"
+  [ -n "$APP" ] || APP="$PROJECT"
+  VERSION_FILES=(pyproject.toml)
+  [ -f uv.lock ] && VERSION_FILES+=(uv.lock)
+  NOTES_FOR='for the people who use the app'
+else
+  die "expected one .xcodeproj, a package.json or a pyproject.toml at the repository root"
+fi
+NEXT_TEMPLATE="<!--
+User-facing notes for the next release, in plain language for testers and users.
+Add to this as changes land. bin/release turns it into release_notes/vX.Y.Z.md,
+$NOTES_FOR.
+-->"
+
+# Distinct values of a build setting across all configurations, one per line.
+setting() { sed -n "s/^[[:space:]]*$1 = \"\{0,1\}\([^\";]*\)\"\{0,1\};.*/\1/p" "$PBX" | sort -u; }
+
+# The single value of a build setting, or die if configurations disagree.
+single() {
+  local values
+  values="$(setting "$1")"
+  [ -n "$values" ] || die "$1 is not set in $PBX"
+  [ "$(printf '%s\n' "$values" | wc -l | tr -d ' ')" -eq 1 ] ||
+    die "$1 differs between configurations in $PBX: $(echo $values)"
+  printf '%s\n' "$values"
+}
+
+# Set a build setting in every configuration. Temp file rather than sed -i, which differs on macOS.
+set_setting() {
+  local tmp
+  tmp="$(mktemp)"
+  sed "s/^\([[:space:]]*$1 = \)[^;]*;/\1$2;/" "$PBX" >"$tmp" && cat "$tmp" >"$PBX" && rm -f "$tmp"
+}
+
+# The version line of a Python project, printed, or replaced by $3. In pyproject.toml it is the one under [project];
+# in uv.lock, the one after the project's own name.
+python_version() {
+  awk -v file="$1" -v name="$2" -v new="${3:-}" '
+    file == "pyproject.toml" && /^\[/ { mine = ($0 == "[project]") }
+    file == "uv.lock" && /^name = / { mine = ($0 == "name = \"" name "\"") }
+    mine && !found && /^version *= *"/ {
+      found = 1
+      if (new == "") { gsub(/^version *= *"|".*$/, ""); print; exit }
+      sub(/"[^"]*"/, "\"" new "\"")
+    }
+    new != "" { print }' "$1"
+}
+
+# The semantic version, the build number (Xcode only), and setters for both.
+get_version() {
+  case "$KIND" in
+    xcode) single MARKETING_VERSION ;;
+    npm) node -p 'require("./package.json").version' ;;
+    python) python_version pyproject.toml "$PROJECT" ;;
+  esac
+}
+get_build() { if [ "$KIND" = xcode ]; then single CURRENT_PROJECT_VERSION; fi; }
+set_build() { if [ "$KIND" = xcode ]; then set_setting CURRENT_PROJECT_VERSION "$1"; fi; }
+# npm writes these files as JSON.stringify(..., null, 2) plus a newline, so rewriting them that way keeps the diff to the version lines.
+set_version() {
+  if [ "$KIND" = xcode ]; then set_setting MARKETING_VERSION "$1"; return; fi
+  if [ "$KIND" = python ]; then
+    local file tmp
+    tmp="$(mktemp)"
+    for file in "${VERSION_FILES[@]}"; do
+      python_version "$file" "$PROJECT" "$1" >"$tmp" && cat "$tmp" >"$file"
+    done
+    rm -f "$tmp"
+    return
+  fi
+  node -e '
+    const fs = require("fs"), v = process.argv[1];
+    for (const f of process.argv.slice(2)) {
+      const j = JSON.parse(fs.readFileSync(f, "utf8"));
+      j.version = v;
+      if (j.packages && j.packages[""]) j.packages[""].version = v;
+      fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
+    }' "$1" "${VERSION_FILES[@]}"
+}
+# "Name X.Y.Z", with " (build N)" for an Xcode app.
+label() { printf '%s %s%s' "$APP" "$1" "${2:+ (build $2)}"; }
+
+# Lines of a file with HTML comments and blank lines removed.
+content_of() { awk '/<!--/ { c = 1 } !c && NF { print } /-->/ { c = 0 }' "$1"; }
+
+unreleased() { awk '/^## \[Unreleased\]/ { f = 1; next } /^## \[/ { f = 0 } f && /^- /' "$CHANGELOG"; }
+latest_release() { sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' "$CHANGELOG" | head -1; }
+
+# https URL of the origin remote on GitHub, or empty.
+github_url() {
+  local url
+  url="$(git remote get-url origin 2>/dev/null || true)"
+  case "$url" in
+    git@github.com:*) url="https://github.com/${url#git@github.com:}" ;;
+    https://github.com/*) ;;
+    *) return 0 ;;
+  esac
+  echo "${url%.git}"
+}
+
+check() {
+  local status=0 version build
+  fail() { echo "✘ $*" >&2; status=1; }
+
+  version="$(get_version)"
+  build="$(get_build)"
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "version $version is not X.Y.Z"
+  [ "$KIND" != xcode ] || [[ "$build" =~ ^[0-9]+$ ]] || fail "CURRENT_PROJECT_VERSION $build is not an integer"
+
+  if [ "$KIND" = python ] && [ -f uv.lock ]; then
+    [ "$(python_version uv.lock "$PROJECT")" = "$version" ] || fail "uv.lock does not have version $version; run uv lock"
+  fi
+
+  [ -f "$CHANGELOG" ] || die "no $CHANGELOG; run bin/release init"
+  grep -q '^## \[Unreleased\]' "$CHANGELOG" || fail "$CHANGELOG has no [Unreleased] section"
+  [ "$(latest_release)" = "$version" ] ||
+    fail "${VERSION_FILES[0]} is version $version but the latest release in $CHANGELOG is $(latest_release); change versions only with bin/release"
+  [ -f "$NOTES_DIR/v$version.md" ] || fail "missing $NOTES_DIR/v$version.md"
+  [ -f "$NEXT" ] || fail "missing $NEXT"
+
+  # Skipped while bin/release is mid-release, before the new tag exists.
+  if [ "${1:-}" != --untagged ]; then
+    if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+      git merge-base --is-ancestor "v$version" HEAD || fail "tag v$version is not an ancestor of HEAD"
+      if { ! git diff --quiet "v$version" -- || [ -n "$(git ls-files --others --exclude-standard)" ]; } &&
+        [ -z "$(unreleased)" ]; then
+        fail "changes since v$version are not recorded under [Unreleased] in $CHANGELOG"
+      fi
+    else
+      fail "no tag v$version; tag the commit that shipped it with: git tag -a v$version -m v$version <commit>"
+    fi
+  fi
+
+  [ "$status" -eq 0 ] && echo "✔ $(label "$version" "$build") is consistent with $CHANGELOG and $NOTES_DIR/"
+  return "$status"
+}
+
+init() {
+  [ ! -e "$CHANGELOG" ] || die "$CHANGELOG already exists"
+  local version build url today
+  version="$(get_version)"
+  build="$(get_build)"
+  case "$version" in
+    *.*.*) ;;
+    *.*) version="$version.0" ;;
+    *) version="$version.0.0" ;;
+  esac
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "cannot turn version $(get_version) into X.Y.Z"
+  set_version "$version"
+  url="$(github_url)"
+  today="$(date +%Y-%m-%d)"
+
+  {
+    echo "# Changelog"
+    echo
+    echo "All notable changes to $APP."
+    echo "The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/)."
+    echo "Record every change under [Unreleased]; \`bin/release\` turns it into a dated release."
+    echo "User-facing notes for each release are in \`$NOTES_DIR/\`."
+    echo
+    echo "## [Unreleased]"
+    echo
+    echo "### Added"
+    echo
+    echo "- Versioning with \`CHANGELOG.md\`, \`$NOTES_DIR/\` and \`bin/release\`."
+    echo
+    echo "## [$version] - $today"
+    echo
+    echo "### Added"
+    echo
+    echo "- First release recorded in this changelog."
+    if [ -n "$url" ]; then
+      echo
+      echo "[Unreleased]: $url/compare/v$version...HEAD"
+      echo "[$version]: $url/releases/tag/v$version"
+    fi
+  } >"$CHANGELOG"
+
+  mkdir -p "$NOTES_DIR"
+  printf '# %s\n\nFirst tracked release.\n' "$(label "$version" "$build")" >"$NOTES_DIR/v$version.md"
+  printf '%s\n' "$NEXT_TEMPLATE" >"$NEXT"
+
+  echo "Set the version in ${VERSION_FILES[*]} to $version and created $CHANGELOG, $NOTES_DIR/v$version.md and $NEXT."
+  echo "Edit the [$version] entry and $NOTES_DIR/v$version.md to describe what shipped, then tag the commit that shipped it:"
+  echo "  git tag -a v$version -m v$version <commit>"
+}
+
+release() {
+  local part="$1" branch current build new tmp today url notes
+  branch="$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)"
+  branch="${branch#origin/}"
+  [ "$(git branch --show-current)" = "$branch" ] || die "release from $branch"
+  [ -z "$(git status --porcelain)" ] || die "commit or stash your changes first"
+  if git rev-parse -q --verify '@{upstream}' >/dev/null; then
+    git fetch -q
+    [ "$(git rev-list --count 'HEAD..@{upstream}')" -eq 0 ] || die "$branch is behind its upstream; pull first"
+  fi
+  check >/dev/null || { check || true; die "fix the problems above first"; }
+
+  [ -n "$(unreleased)" ] || die "nothing under [Unreleased] in $CHANGELOG"
+  notes="$(content_of "$NEXT")"
+  [ -n "$notes" ] || die "write the user-facing notes for this release in $NEXT first"
+
+  current="$(get_version)"
+  build="$(get_build)"
+  IFS=. read -r major minor patch <<<"$current"
+  case "$part" in
+    major) new="$((major + 1)).0.0" ;;
+    minor) new="$major.$((minor + 1)).0" ;;
+    patch) new="$major.$minor.$((patch + 1))" ;;
+  esac
+  git rev-parse -q --verify "refs/tags/v$new" >/dev/null && die "tag v$new already exists"
+  [ -z "$build" ] || build=$((build + 1))
+
+  set_version "$new"
+  set_build "$build"
+
+  today="$(date +%Y-%m-%d)"
+  url="$(github_url)"
+  tmp="$(mktemp)"
+  awk -v new="$new" -v today="$today" -v prev="$current" -v url="$url" '
+    /^## \[Unreleased\]/ { print; print ""; print "## [" new "] - " today; next }
+    /^\[Unreleased\]: / {
+      print "[Unreleased]: " url "/compare/v" new "...HEAD"
+      print "[" new "]: " url "/compare/v" prev "...v" new
+      next
+    }
+    { print }
+  ' "$CHANGELOG" >"$tmp" && cat "$tmp" >"$CHANGELOG" && rm -f "$tmp"
+
+  printf '# %s\n\n%s\n' "$(label "$new" "$build")" "$notes" >"$NOTES_DIR/v$new.md"
+  printf '%s\n' "$NEXT_TEMPLATE" >"$NEXT"
+
+  if ! check --untagged >/dev/null; then
+    git checkout -- "${VERSION_FILES[@]}" "$CHANGELOG" "$NEXT"
+    rm -f "$NOTES_DIR/v$new.md"
+    die "check failed after bumping; release abandoned"
+  fi
+
+  git add -- "${VERSION_FILES[@]}" "$CHANGELOG" "$NOTES_DIR"
+  git commit -q -m "Release v$new"
+  git tag -a "v$new" -m "$(label "$new" "$build")"
+  echo "Released $(label "$new" "$build"), was $current."
+  echo "Push with: git push origin $branch v$new"
+}
+
+case "${1:-}" in
+  check) check ;;
+  init) init ;;
+  patch | minor | major) release "$1" ;;
+  *) echo "usage: bin/release check | patch | minor | major | init" >&2; exit 2 ;;
+esac

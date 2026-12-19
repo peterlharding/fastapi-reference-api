@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "parts.html" import problem_box %}
+{% block content %}
+<div class="form-page">
+  <h1 class="h3 mb-3">{{ title }}</h1>
+  {{ problem_box(("Not deleted: " ~ problem ~ ".") if problem) }}
+  <p>This cannot be undone.</p>
+  <form method="post" class="d-flex gap-2">
+    <button class="btn btn-danger">Delete {{ spec.noun }}</button>
+    <a class="btn btn-outline-secondary" href="/{{ spec.route }}/{{ row.id }}">Cancel</a>
+  </form>
+</div>
+{% endblock %}

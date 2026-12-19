@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "parts.html" import value, number %}
+
+{% macro heading(name, label, css="") %}
+{% set up = sort == name %}
+{% set down = sort == "-" ~ name %}
+<th scope="col" class="{{ css }}"{% if up or down %} aria-sort="{{ "ascending" if up else "descending" }}"{% endif %}>
+  <a class="link-body-emphasis text-decoration-none text-nowrap" href="{{ link(sort="-" ~ name if up else name) }}">{{ label }}{{ " ▲" if up else " ▼" if down }}</a>
+</th>
+{% endmacro %}
+
+{% block content %}
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+  <h1 class="h3 mb-0 me-auto">{{ title }}</h1>
+  <form method="get" role="search" class="d-flex gap-2">
+    {% if sort != spec.sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+    <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Search" aria-label="Search {{ spec.nouns }}" maxlength="200">
+    <button class="btn btn-outline-secondary">Search</button>
+  </form>
+  {% if may_write %}<a class="btn btn-primary" href="/{{ spec.route }}/new">Add {{ spec.noun }}</a>{% endif %}
+</div>
+
+{% set listed = spec.fields | selectattr("listed") | list %}
+{% if rows %}
+<div class="table-responsive">
+  <table class="table table-striped align-middle">
+    <thead>
+      <tr>
+        {{ heading("id", "Id", "text-end") }}
+        {% for field in listed %}{{ heading(field.name, field.label, number(field) | trim) }}{% endfor %}
+        {% if may_write %}<th scope="col"><span class="visually-hidden">Edit</span></th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="text-end"><a href="/{{ spec.route }}/{{ row.id }}" aria-label="View {{ spec.heading(row) }}">{{ row.id }}</a></td>
+        {% for field in listed %}<td class="{{ number(field) | trim }}">{{ value(field, row, labels) }}</td>{% endfor %}
+        {% if may_write %}<td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/{{ spec.route }}/{{ row.id }}/edit" aria-label="Edit {{ spec.heading(row) }}">Edit</a></td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="d-flex justify-content-between align-items-center">
+  <span class="text-body-secondary">{{ first }}-{{ first + rows | length - 1 }} of {{ total }}</span>
+  {% if pages > 1 %}
+  <nav aria-label="Pages">
+    <ul class="pagination mb-0">
+      <li class="page-item{{ " disabled" if page == 1 }}">{% if page > 1 %}<a class="page-link" rel="prev" href="{{ link(page=page - 1) }}">Previous</a>{% else %}<span class="page-link">Previous</span>{% endif %}</li>
+      <li class="page-item disabled"><span class="page-link">Page {{ page }} of {{ pages }}</span></li>
+      <li class="page-item{{ " disabled" if page == pages }}">{% if page < pages %}<a class="page-link" rel="next" href="{{ link(page=page + 1) }}">Next</a>{% else %}<span class="page-link">Next</span>{% endif %}</li>
+    </ul>
+  </nav>
+  {% endif %}
+</div>
+{% else %}
+<p class="text-body-secondary">{% if q %}No {{ spec.nouns }} match "{{ q }}". <a href="/{{ spec.route }}">Show them all</a>{% else %}There are no {{ spec.nouns }} yet.{% endif %}</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,166 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.14"
+# ///
+"""Start a new app from this one.
+
+    bin/new-app <folder> "<Name>" ["<description>"] [--api-only] [--port 8700] [--db-port 5470]
+
+Copies the app as it stands here into a new git repository, under its own name, with a README and changelog of its
+own, as version 0.1.0.  The folder must not exist yet; its name becomes the package's name.  --api-only leaves the
+website out: its own files, and every line marked "# website".
+"""
+
+import argparse
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from collections.abc import Callable
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+
+# What is about this repository itself.
+OWN = re.compile(r"LICENSE|README\.md|CHANGELOG\.md|release_notes/.*|bin/new-app|tests/test_new_app\.py|"
+                 r"docs/(PLAN|ADOPTING)\.md")
+
+WEBSITE = re.compile(r"app/web/.*|tests/web/.*|app/models/web_session\.py|db/schema/0005_web_session\.sql|"
+                     r"db/alembic/versions/0005_web_session\.py|docs/decisions/\d+-website.*")
+
+parser = argparse.ArgumentParser(prog="bin/new-app", description="Start a new app from this one.")
+parser.add_argument("folder", type=Path)
+parser.add_argument("name", help='such as "Stock API"')
+parser.add_argument("description", nargs="?")
+parser.add_argument("--api-only", action="store_true", help="leave the website out")
+parser.add_argument("--port", type=int, default=8700, help="where `make dev` listens; its React app is at 500 less")
+parser.add_argument("--db-port", type=int, default=5470, help="the development database's; the tests' is the next")
+args = parser.parse_args()
+
+target: Path = args.folder.resolve()
+package: str = target.name
+slug = re.sub(r"[-.]", "_", package)
+name: str = args.name
+description: str = (args.description or f"The {name} app").rstrip(".")
+if target.exists():
+    sys.exit(f"bin/new-app: {target} exists already")
+if not re.fullmatch(r"[a-z][a-z0-9]*([-_.][a-z0-9]+)*", package):
+    sys.exit(f"bin/new-app: the folder's name becomes the package's, so use lower-case letters, digits and hyphens: "
+             f"{package}")
+
+
+def run(*command: str, cwd: Path = target) -> str:
+    return subprocess.run(command, cwd=cwd, check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def edit(file: str, change: Callable[[str], str]) -> None:
+    path = target / file
+    before = path.read_text()
+    after = change(before)
+    if after == before:
+        sys.exit(f"bin/new-app: found nothing to change in {file}; bring this script up to date with it")
+    path.write_text(after)
+
+
+# ----- Copy every file git knows of or would, but for this repository's own
+
+for file in run("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", cwd=HERE).split("\0"):
+    if file and (HERE / file).exists() and not OWN.fullmatch(file) and not (args.api_only and WEBSITE.fullmatch(file)):
+        (target / file).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(HERE / file, target / file)
+
+# The sections of the documents about the website, and the lines of code.
+for path in target.rglob("*"):
+    if path.suffix in (".md", ".py", ".toml"):
+        text = path.read_text()
+        if args.api_only:
+            text = re.sub(r"<!-- website -->\n.*?<!-- /website -->\n", "", text, flags=re.DOTALL)
+            text = re.sub(r".*# website\n", "", text)
+        else:
+            text = re.sub(r"<!-- /?website -->\n", "", text)
+            text = re.sub(r" +# website\n", "\n", text)
+        path.write_text(text)
+
+# ----- Give it its own name and ports
+
+version = tomllib.loads((HERE / "pyproject.toml").read_text())["project"]["version"]
+origin = f"fastapi-reference-api v{version}"
+
+
+def quoted(text: str) -> str:
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def set_value(key: str, value: str) -> Callable[[str], str]:
+    return lambda text: re.sub(rf"^{key} = .*", lambda _: f"{key} = {quoted(value)}", text, count=1, flags=re.MULTILINE)
+
+
+def identity(text: str) -> str:
+    for key, value in (("APP_NAME", name), ("APP_DESCRIPTION", description), ("APP_SLUG", slug)):
+        text = set_value(key, value)(text)
+    return text.replace("  bin/new-app fills it in for a new app.", "")
+
+
+def project(text: str) -> str:
+    for key, value in (("name", package), ("version", "0.1.0"), ("description", description)):
+        text = set_value(key, value)(text)
+    return re.sub(r'"bin/\*\*" = .*\n', "", text).replace('extend-include = ["bin/new-app"]\n', "")
+
+
+def ports(text: str) -> str:
+    new = {"8700": args.port, "8200": args.port - 500, "5470": args.db_port, "5471": args.db_port + 1}
+    return re.sub(rf"\b({'|'.join(new)})\b", lambda found: str(new[found[0]]), text)
+
+
+def settings(text: str) -> str:
+    text = text.replace("fastapi-reference-api", package).replace("fastapi_reference", slug)
+    text = text.replace("the React reference's port", "the React app's port")
+    if args.api_only:
+        text = text.replace(f",http://localhost:{args.port}\n", "\n").replace(" on to this one, and the website's.",
+                                                                              " on to this one.")
+    return text
+
+
+for path in target.rglob("*"):
+    if path.suffix in (".example", ".md", ".py", ".service", ".yaml") or path.name == "Makefile":
+        path.write_text(ports(path.read_text()))
+for file in ("compose.yaml", ".env.example"):
+    edit(file, settings)
+edit("app/identity.py", identity)
+edit("pyproject.toml", project)
+edit("CLAUDE.md", lambda text: re.sub(r"(## About this repository\n\n).*?(?=\n## )", lambda found: (
+    f"{found[1]}{description}.\nStarted from {origin}.\n"), text, count=1, flags=re.DOTALL))
+(target / "README.md").write_text(f"""# {name}
+
+{description}.
+Started from [fastapi-reference-api](https://github.com/peterlharding/fastapi-reference-api) v{version}{
+    ", without its website, which a few comments still mention" if args.api_only else ""}.
+
+## Running it
+
+```sh
+make install env db migrate seed
+make dev                  # http://localhost:{args.port}
+```
+
+`make env` writes `.env` with secrets of its own, among them `SAMPLE_PASSWORD`.
+Sign in with it as `admin`, `manager`, `editor` or `viewer`.
+`make check` runs everything that must pass before a change is done.
+
+## Reading further
+
+* `docs/ARCHITECTURE.md` - how it is put together, how to extend it, its security and how to deploy it.
+* `docs/decisions/` - why it is the way it is.
+""")
+run("uv", "lock", "--quiet")
+
+# ----- Its own history
+
+run("git", "init", "-q", "-b", "main")
+run("bin/release", "init")
+run("git", "add", "-A")
+run("git", "commit", "-q", "-m", f"Start {name} from {origin}")
+run("git", "tag", "-a", "v0.1.0", "-m", "v0.1.0")
+
+print(f"Made {name} in {target}, at v0.1.0. Next: cd {args.folder} && make install env db migrate seed check")

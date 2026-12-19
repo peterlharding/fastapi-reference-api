@@ -1,0 +1,12 @@
+# systemctl enable --now app-prune.timer
+
+[Unit]
+Description=Delete the app's expired records daily
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
