@@ -1,4 +1,4 @@
-"""Delete what is no longer of use: expired tokens and sessions, forgiven sign-in failures, and the audit log's
+"""Delete what is no longer of use: expired tokens, links and sessions, forgiven sign-in failures, and the audit log's
 entries older than AUDIT_LOG_RETENTION_DAYS, if that is set.  Run it daily (deploy/app-prune.timer).
 
     uv run python scripts/prune.py [--dry-run]
@@ -18,6 +18,7 @@ from app.models import (
     AuditLog,
     Base,
     LoginAttempt,
+    PasswordReset,
     RefreshToken,
     SpentToken,
     WebSession,  # website
@@ -30,6 +31,7 @@ def useless() -> list[tuple[type[Base], ColumnElement[bool]]]:
     found: list[tuple[type[Base], ColumnElement[bool]]] = [
         (RefreshToken, RefreshToken.expires_at < moment),
         (SpentToken, SpentToken.expires_at < moment),
+        (PasswordReset, PasswordReset.expires_at < moment),
         (LoginAttempt, (LoginAttempt.last_failure_at < forgiven)
          & or_(LoginAttempt.locked_until.is_(None), LoginAttempt.locked_until < moment)),
         (WebSession, WebSession.expires_at < moment),  # website

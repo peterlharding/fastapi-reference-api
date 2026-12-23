@@ -47,6 +47,12 @@ class Invalid(Problem):
         self.fields = fields
 
 
+class Unavailable(Problem):
+    """Something the app has not been set up to do, such as send email."""
+
+    status = 503
+
+
 class Throttled(Problem):
     status = 429
 

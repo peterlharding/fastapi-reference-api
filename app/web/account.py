@@ -1,14 +1,17 @@
-"""Signing in and out, and the user's own account."""
+"""Signing in and out, a forgotten password, and the user's own account."""
 
+import re
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Form, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from app.api.auth import ConfirmPassword, NewPasskey, PasskeyOptions, PasskeySignIn
-from app.auth import passkeys, signin, throttle
+from app.auth import passkeys, reset, signin, throttle
+from app.core import mail
+from app.core.config import get_settings
 from app.db.session import Db
 from app.services.problems import Invalid, NotAllowed, NotSignedIn, Problem, Throttled
 from app.web import session
@@ -18,7 +21,9 @@ from app.web.session import PageUser
 router = APIRouter()
 
 DONE = {"password": "Password changed. Your other sessions have ended.", "added": "Passkey added.",
-        "removed": "Passkey removed."}
+        "removed": "Passkey removed.", "reset": "Your new password is set. Sign in with it."}
+
+EMAIL = r"^\s*[^@\s]+@[^@\s]+\s*$"
 
 
 class Next(BaseModel):
@@ -36,12 +41,19 @@ def _in_words(problem: Problem) -> str:
 # ----- Signing in and out
 
 
+def _sign_in_page(request: Request, *, status: int = 200, next: str = "/", username: str = "", problem: str = "",
+                  done: str = "") -> Response:
+    return render(request, "sign_in.html", "Sign In", status=status, next=next, username=username, problem=problem,
+                  notice=DONE.get(done, ""), forgotten=get_settings().sends_mail)
+
+
 @router.get("/sign-in")
-def sign_in_page(request: Request, db: Db, next: Annotated[str, Query(max_length=2000)] = "/") -> Response:
+def sign_in_page(request: Request, db: Db, next: Annotated[str, Query(max_length=2000)] = "/",
+                 done: str = "") -> Response:
     onward = session.safe_next(next)
     if session.find_user(db, request):
         return RedirectResponse(onward, 303)
-    return render(request, "sign_in.html", "Sign In", next=onward, username="", problem="")
+    return _sign_in_page(request, next=onward, done=done)
 
 
 @router.post("/sign-in")
@@ -51,8 +63,8 @@ def sign_in(request: Request, db: Db, username: Annotated[str, Form(max_length=2
     try:
         user = signin.check_password(db, username.replace("\0", ""), password, throttle.client_address(request))
     except (NotSignedIn, Throttled) as problem:
-        return render(request, "sign_in.html", "Sign In", status=problem.status, next=onward, username=username,
-                      problem=_in_words(problem))
+        return _sign_in_page(request, status=problem.status, next=onward, username=username,
+                             problem=_in_words(problem))
     response = RedirectResponse(onward, 303)
     session.start(db, response, user)
     return response
@@ -79,6 +91,52 @@ def sign_out(request: Request, db: Db) -> Response:
     response = RedirectResponse("/sign-in", 303)
     session.end(db, request, response)
     return response
+
+
+# ----- A forgotten password.  The link in the email opens /reset-password, with its token after #, which no server
+# sees: static/reset-password.js puts it in the form.
+
+
+@router.get("/forgot-password")
+def forgot_password_page(request: Request) -> Response:
+    return render(request, "forgot_password.html", "Forgotten password", email="", sent=False, errors={}, problem="")
+
+
+@router.post("/forgot-password")
+def forgot_password(request: Request, db: Db, background: BackgroundTasks,
+                    email: Annotated[str, Form(max_length=255)] = "") -> Response:
+    if not re.fullmatch(EMAIL, email):
+        return render(request, "forgot_password.html", "Forgotten password", status=422, email=email, sent=False,
+                      errors={"email": "Enter your email address"}, problem="")
+    try:
+        emails = reset.request(db, email, throttle.client_address(request))
+    except Problem as problem:
+        return render(request, "forgot_password.html", "Forgotten password", status=problem.status, email=email,
+                      sent=False, errors={}, problem=_in_words(problem))
+    for message in emails:
+        background.add_task(mail.send, message)
+    return render(request, "forgot_password.html", "Forgotten password", email=email.strip(), sent=True, errors={},
+                  problem="")
+
+
+@router.get("/reset-password")
+def reset_password_page(request: Request) -> Response:
+    return render(request, "reset_password.html", "New password", token="", errors={}, problem="")
+
+
+@router.post("/reset-password")
+def reset_password(request: Request, db: Db, token: Annotated[str, Form(max_length=100)] = "",
+                   new_password: Annotated[str, Form()] = "", again: Annotated[str, Form()] = "") -> Response:
+    try:
+        if new_password != again:
+            raise Invalid({"again": "The two passwords are not the same"})
+        reset.complete(db, token, new_password, throttle.client_address(request))
+    except Problem as problem:
+        db.rollback()
+        fields = problem.fields if isinstance(problem, Invalid) else {}
+        return render(request, "reset_password.html", "New password", status=problem.status, token=token,
+                      errors=fields, problem="" if fields else _in_words(problem))
+    return RedirectResponse("/sign-in?done=reset", 303)
 
 
 # ----- The account page

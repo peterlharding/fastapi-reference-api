@@ -44,6 +44,12 @@ def test_a_new_app(tmp_path: Path, api_only: bool) -> None:
         for name in re.findall(r"`((?:app|bin|db|deploy|docs|scripts|tests)/[\w./-]+)`", document.read_text()):
             assert (target / name).exists(), f"{document.name} names {name}"
 
+    # The migrations are one line from the first to the last, whichever were left out.
+    history = run(sys.executable, "-m", "alembic", "-c", "db/alembic.ini", "history", cwd=target)
+    last = ("0004" if api_only else "0005", "0006")
+    assert re.findall(r"^(\w+) -> (\w+) \(head\)", history, re.MULTILINE) == [last]
+    assert "<base> -> 0001" in history
+
     website = run("git", "ls-files", cwd=target).count("web")
     assert (website == 0) is api_only
     routes = run(sys.executable, "-c", "from app.main import app; from app.identity import APP_NAME as n;"

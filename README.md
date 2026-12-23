@@ -1,7 +1,7 @@
 # FastAPI Reference API
 
 A reference FastAPI back end, with an optional Jinja2 website, to start new ones from.
-It is a working app: sign-in with passwords and passkeys, roles, an audit log, and records to list, view, add, edit and delete, over a sample library of made-up books.
+It is a working app: sign-in with passwords and passkeys, links by email to set a forgotten password, roles, an audit log, and records to list, view, add, edit and delete, over a sample library of made-up books.
 The [React reference](https://github.com/peterlharding/react-admin-reference) runs against it.
 
 ## Running it

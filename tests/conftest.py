@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from dotenv import dotenv_values
 
 from app.core.version import ROOT
+from tests.helpers import MAIL_DIR
 
 # Before the app is imported, as it reads its settings then.  ENV_FILE keeps a developer's .env out of it.
 os.environ.update({
@@ -25,6 +26,8 @@ os.environ.update({
     "JWT_SECRET": "only for the tests, and long enough",
     "AUTH_THROTTLE_FREE_ATTEMPTS": "3",
     "AUTH_THROTTLE_BASE_SECONDS": "60",
+    "MAIL_FROM": "Tests <tests@example.com>",
+    "MAIL_DIR": MAIL_DIR,
 })
 
 import pytest

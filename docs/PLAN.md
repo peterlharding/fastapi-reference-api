@@ -13,12 +13,12 @@ The goal is one public repository that new APIs, and APIs with a website, start 
 | 5. The Jinja2 website | Done |
 | 6. `bin/new-app`, and the nginx and systemd examples | Done |
 | 7. A guide for moving existing projects over (`docs/ADOPTING.md`) | Done |
-| Release v0.1.0 | Next |
+| Release v0.1.0 | Done |
+| Setting a forgotten password from a link sent by email | Done |
 
 ## Later
 
 * Uploads: pictures stored on disk with thumbnails, checked by content, as a kind of field.
-* Email, for resetting a forgotten password; until then an administrator sets a new one.
 * Continuous integration that runs `make check`.
 * The nginx and systemd examples, tried on a real server.
 

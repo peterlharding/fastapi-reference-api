@@ -22,7 +22,7 @@ from app.core.config import get_settings
 from app.models import LoginAttempt
 from app.services.problems import Throttled
 
-type Key = tuple[str, str]      # the scope ('ip', 'user' or 'refresh_ip') and its subject
+type Key = tuple[str, str]      # the scope, as login_attempt_scope_check lists them, and its subject
 
 
 def client_address(request: Request) -> str:

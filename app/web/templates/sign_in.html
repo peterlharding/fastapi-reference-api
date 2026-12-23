@@ -5,6 +5,7 @@
 <div class="card sign-in mx-auto mt-5">
   <div class="card-body p-4">
     <h1 class="h4 mb-4">{{ app_name }}</h1>
+    {% if notice and not problem %}<div class="alert alert-success" role="status">{{ notice }}</div>{% endif %}
     {{ problem_box(problem) }}
     <div class="alert alert-danger" role="alert" id="passkey-problem" hidden></div>
     <form method="post" action="/sign-in">
@@ -19,7 +20,10 @@
       </div>
       <button class="btn btn-primary w-100">Sign In</button>
     </form>
-    <button class="btn btn-outline-secondary w-100 mt-3" type="button" id="passkey-sign-in" data-next="{{ next }}" hidden>Sign In with a passkey</button>
+    <button class="btn btn-outline-secondary w-100 mt-3" type="button" id="passkey-sign-in" data-next="{{ next }}" hidden>Sign In with a Passkey</button>
+    {% if forgotten %}
+    <p class="mt-3 mb-0 text-center"><a href="/forgot-password">Forgotten your password?</a></p>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

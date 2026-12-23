@@ -17,9 +17,10 @@ from app.records.specs import ALL
 from app.web.render import HERE, PAGE_HEADERS
 from app.web.session import safe_next
 from tests.authenticator import Authenticator
-from tests.helpers import ORIGIN, PASSWORD, sign_in
+from tests.helpers import ORIGIN, PASSWORD, sent_mail, sign_in
 
 FORM = {"Sec-Fetch-Site": "same-origin", "Origin": ORIGIN}
+NEW_PASSWORD = "a new password, long enough"
 BOOK = {"title": "A New Book", "author_id": "2", "genre": "travel", "published": "2020", "replacement_cost": "12.50",
         "acquired": "2026-01-02", "in_print": "on", "summary": ""}
 
@@ -311,3 +312,58 @@ def test_a_passkey_signs_in_to_the_website(browser: Browser) -> None:
     assert remove
     browser.post(remove[1])
     assert "Laptop" not in browser.get("/account").text
+
+
+# ----- A forgotten password
+
+
+def test_a_forgotten_password_is_set_again_from_the_emailed_link(browser: Browser) -> None:
+    sent_mail()
+    page = browser.get("/sign-in")
+    assert 'href="/forgot-password"' in page.text
+    asked = browser.post("/forgot-password", {"email": "editor@example.com"})
+    assert asked.status_code == 200
+    assert "If editor@example.com is the address of an account here" in text_of(asked)
+    [message] = sent_mail()
+    token = re.findall(r"#token=(\S+)", message.get_content())[0]
+
+    form = browser.get("/reset-password")
+    assert form.headers["Content-Security-Policy"] == PAGE_HEADERS["Content-Security-Policy"]
+    assert 'src="/static/reset-password.js' in form.text
+    unlike = browser.post("/reset-password", {"token": token, "new_password": NEW_PASSWORD, "again": "different"})
+    assert unlike.status_code == 422
+    assert "The two passwords are not the same" in unlike.text
+    assert f'value="{token}"' in unlike.text            # the address no longer has it
+    assert NEW_PASSWORD not in unlike.text
+    done = browser.post("/reset-password", {"token": token, "new_password": NEW_PASSWORD, "again": NEW_PASSWORD})
+    assert (done.status_code, done.headers["Location"]) == (303, "/sign-in?done=reset")
+    assert browser.get(done.headers["Location"]).text.count("Your new password is set. Sign in with it.") == 1
+    assert browser.sign_in("editor", NEW_PASSWORD).status_code == 303
+
+    again = browser.post("/reset-password", {"token": token, "new_password": NEW_PASSWORD, "again": NEW_PASSWORD})
+    assert again.status_code == 400
+    assert "This link has expired or been used. Ask for a new one." in text_of(again)
+    assert 'href="/forgot-password"' in again.text
+
+
+def test_the_forgotten_password_form_checks_the_address(browser: Browser) -> None:
+    refused = browser.post("/forgot-password", {"email": "editor"})
+    assert refused.status_code == 422
+    assert "Enter your email address" in refused.text
+
+
+def test_without_email_there_is_no_link_to_follow(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "mail_dir", "")
+    assert "forgot-password" not in browser.get("/sign-in").text
+    refused = browser.post("/forgot-password", {"email": "editor@example.com"})
+    assert refused.status_code == 503
+    assert "This app cannot send email. Ask an administrator to set a new password." in text_of(refused)
+
+
+def test_the_new_password_pages_need_no_session(client: TestClient) -> None:
+    for path in ("/forgot-password", "/reset-password"):
+        page = client.get(path)
+        assert page.status_code == 200
+        assert page.headers["Cache-Control"] == "no-store"

@@ -18,10 +18,10 @@ It serves an API to other front ends, and can serve a website of its own.
 ## Layout
 
 * `app/identity.py` - the app's name, wherever it is shown.
-* `app/core/` - settings, the version, and the headers every response carries.
+* `app/core/` - settings, the version, the headers every response carries, and sending email.
 * `app/records/` - every kind of record, as data: `spec.py` says what a spec holds, `specs.py` has them all, and `values.py` checks what is sent for them.
 * `app/services/` - what the app does, whoever asks: reading and changing records with their role checks and audit entries, and the rules about users.
-* `app/auth/` - signing in: passwords, passkeys, tokens, throttling and roles.
+* `app/auth/` - signing in: passwords, passkeys, tokens, throttling, roles, and links to set a forgotten password.
 * `app/api/` - the API: a thin layer that turns requests into calls on the above.
 <!-- website -->
 * `app/web/` - the website: the same thin layer, making pages instead of JSON.
@@ -99,6 +99,10 @@ Do it before the first release, while no database has them.
   Adding one needs the current password.
 * **Guessing** is slowed by address and by username, with waits that double and end by themselves.
   An unknown username takes as long to refuse as a wrong password, and gets the same answer.
+* **A forgotten password** is set again from a link sent by email, after the answer, which is the same whether or not the address is known.
+  The link carries its token after `#`, so it is in no server's log, works once and for `PASSWORD_RESET_MINUTES`, and using it ends every session.
+  Asking is slowed by address and by email address.
+  Without email set up, an administrator sets a new one with `scripts/set_password.py`.
 * **Roles** are viewer, editor, manager and admin, each able to do what the one before can.
   They are read from the database on every request, so a change counts at once.
   There is always at least one active administrator.
@@ -119,7 +123,8 @@ The app runs under systemd (`deploy/app.service`) behind nginx.
 For a first release on a server:
 
 1. Create the database and its user, and write `.env` from `.env.example` with `RELEASE=prod`, `APP_ORIGINS` and secrets of its own (`openssl rand -base64 48`).
-   Leave out `COOKIE_SECURE`, `API_DOCS`, `SAMPLE_PASSWORD` and `TEST_DB_PORT`.
+   Leave out `COOKIE_SECURE`, `API_DOCS`, `SAMPLE_PASSWORD`, `TEST_DB_PORT` and `MAIL_DIR`.
+   For links to set a forgotten password, set `MAIL_FROM` and the `SMTP_` settings that `app/core/config.py` lists.
 2. `uv sync --frozen --no-dev`, then `.venv/bin/alembic -c db/alembic.ini upgrade head`.
 3. Add the first administrator: `.venv/bin/python scripts/set_password.py --help`.
 4. Install the units in `deploy/`, and enable the service and the timer.

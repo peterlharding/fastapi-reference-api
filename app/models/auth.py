@@ -43,7 +43,8 @@ class LoginAttempt(Base):
     __tablename__ = "login_attempt"
     __table_args__ = (
         UniqueConstraint("scope", "subject", name="login_attempt_scope_subject_key"),
-        CheckConstraint("scope IN ('ip', 'user', 'refresh_ip')", name="login_attempt_scope_check"),
+        CheckConstraint("scope IN ('ip', 'user', 'refresh_ip', 'reset_ip', 'reset_email')",
+                        name="login_attempt_scope_check"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -52,6 +53,23 @@ class LoginAttempt(Base):
     failure_count: Mapped[int] = mapped_column(server_default=text("0"))
     last_failure_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     locked_until: Mapped[datetime | None]
+
+
+class PasswordReset(Base):
+    """A link sent by email to set a new password (app/auth/reset.py)."""
+
+    __tablename__ = "password_reset"
+    __table_args__ = (
+        Index("password_reset_user_id_idx", "user_id"),
+        Index("password_reset_expires_at_idx", "expires_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("application_user.id", ondelete="CASCADE"))
+    token_hash: Mapped[bytes] = mapped_column(BYTEA, unique=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    expires_at: Mapped[datetime]
+    used_at: Mapped[datetime | None]
 
 
 class Passkey(Base):

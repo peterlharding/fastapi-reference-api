@@ -14,7 +14,8 @@ from prune import prune
 from tests.helpers import PASSWORD, Api, authenticate, sign_in
 
 GOOD: dict[str, Any] = {"release": "prod", "db_name": "app", "db_user": "app", "db_password": "x",
-                        "jwt_secret": "s" * 32, "app_origins": "https://app.example.com"}
+                        "jwt_secret": "s" * 32, "app_origins": "https://app.example.com",
+                        "mail_dir": "", "mail_from": ""}
 
 
 def test_health_and_versions(client: TestClient, viewer: Api) -> None:
@@ -68,6 +69,10 @@ def test_settings_that_are_safe_are_accepted() -> None:
     settings = Settings(**GOOD, allowed_hosts="internal.example.com, 10.0.0.1")
     assert settings.passkey_rp_id == "app.example.com"
     assert settings.allowed_hosts == ["10.0.0.1", "app.example.com", "internal.example.com"]
+    assert settings.password_reset_url == "https://app.example.com/reset-password"
+    assert not settings.sends_mail
+    relay: dict[str, Any] = {"smtp_host": "127.0.0.1", "smtp_security": "none", "mail_from": "a@example.com"}
+    assert Settings(**GOOD | relay).sends_mail
 
 
 @pytest.mark.parametrize(("change", "reason"), [
@@ -77,6 +82,11 @@ def test_settings_that_are_safe_are_accepted() -> None:
     ({"app_origins": ""}, "at least one origin"),
     ({"app_origins": "https://app.example.com/"}, "is not an origin"),
     ({"cors_origins": "*"}, "is not an origin"),
+    ({"mail_dir": "var/mail", "mail_from": "a@example.com"}, "MAIL_DIR is for development"),
+    ({"smtp_host": "mail.example.com"}, "MAIL_FROM is needed"),
+    ({"smtp_host": "mail.example.com", "mail_from": "a@example.com", "smtp_security": "none"},
+     "a relay on this machine"),
+    ({"password_reset_url": "https://elsewhere.example.com/reset"}, "PASSWORD_RESET_URL"),
 ])
 def test_settings_that_are_not_stop_the_app(change: dict[str, Any], reason: str) -> None:
     with pytest.raises(ValidationError, match=reason):

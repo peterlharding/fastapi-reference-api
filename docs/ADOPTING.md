@@ -77,6 +77,7 @@ Each of these has turned up in more than one older project.
 | Roles stored, but not checked on each route | Every signed-in user can then do everything |
 | Cookie sessions with no check of where a form came from | Another site can send it |
 | `allow_credentials=True` in the CORS settings | Every allowed origin can act as the user |
+| A reset link with its token in the query string, or one that works more than once | Query strings are in logs and Referer headers, and a link in an old email should not still open the account |
 | `\| safe` in a template, or HTML built in a script | Text someone typed can run as script |
 | Scripts and styles from a CDN, or inline | No Content Security Policy worth having is possible |
 | Two routes that change the same table | One has usually missed a check the other has |

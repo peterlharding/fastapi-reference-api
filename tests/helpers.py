@@ -1,4 +1,8 @@
+import tempfile
 from dataclasses import dataclass
+from email import message_from_bytes, policy
+from email.message import EmailMessage
+from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -6,6 +10,9 @@ from httpx2 import Response
 
 ORIGIN = "https://app.example.com"
 PASSWORD = "a password for the tests"
+
+# Where the app writes the emails it sends.
+MAIL_DIR = tempfile.mkdtemp(prefix="mail-")
 
 # What the React app sends with a request that uses the refresh cookie.
 FROM_APP = {"X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Site": "same-origin"}
@@ -41,3 +48,12 @@ def messages(response: Response) -> dict[str, str]:
     """The messages of a 422, by field."""
     assert response.status_code == 422, response.text
     return {str(problem["loc"][-1]): problem["msg"] for problem in response.json()["detail"]}
+
+
+def sent_mail() -> list[EmailMessage]:
+    """The emails sent since the last call, oldest first."""
+    files = sorted(Path(MAIL_DIR).glob("*.eml"), key=lambda file: file.stat().st_mtime_ns)
+    emails = [message_from_bytes(file.read_bytes(), policy=policy.default) for file in files]
+    for file in files:
+        file.unlink()
+    return emails  # type: ignore[return-value]

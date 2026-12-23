@@ -71,6 +71,21 @@ class Settings(BaseSettings):
     auth_throttle_max_seconds: int = 900
     auth_throttle_window_seconds: int = 900
 
+    # ----- Email (app/core/mail.py), for links to set a new password.  Without it only an administrator can.
+
+    mail_from: str = ""                     # e.g. "Stock <stock@example.com>"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_security: Literal["starttls", "tls", "none"] = "starttls"     # none only for a relay on this machine
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    # Development: write each email to a file here instead of sending it.
+    mail_dir: str = ""
+
+    # The page a link opens, with the token after #; the first origin's /reset-password unless given.
+    password_reset_url: str = ""
+    password_reset_minutes: int = Field(30, ge=5, le=24 * 60)
+
     # ----- Retention (scripts/prune.py)
 
     audit_log_retention_days: int = 0  # 0 keeps it all
@@ -103,12 +118,25 @@ class Settings(BaseSettings):
         hosts = [urlsplit(origin).hostname or "" for origin in self.app_origins]
         self.passkey_rp_id = self.passkey_rp_id or hosts[0]
         self.allowed_hosts = sorted({*self.allowed_hosts, *hosts})
+        self.password_reset_url = self.password_reset_url or f"{self.app_origins[0]}/reset-password"
+        if not any(self.password_reset_url.startswith(f"{origin}/") for origin in self.app_origins):
+            raise ValueError("PASSWORD_RESET_URL must be a page on one of the APP_ORIGINS")
+        if (self.smtp_host or self.mail_dir) and not self.mail_from:
+            raise ValueError("MAIL_FROM is needed to send email")
+        if self.smtp_security == "none" and self.smtp_host not in ("", "localhost", "127.0.0.1", "::1"):
+            raise ValueError("SMTP_SECURITY=none is only for a relay on this machine")
         if self.release in ("staging", "prod"):
+            if self.mail_dir:
+                raise ValueError(f"MAIL_DIR is for development; use SMTP_HOST on a {self.release} release")
             if not self.cookie_secure:
                 raise ValueError(f"COOKIE_SECURE cannot be off on a {self.release} release")
             if any(origin.startswith("http:") for origin in self.app_origins + self.cors_origins):
                 raise ValueError(f"every origin must be https on a {self.release} release")
         return self
+
+    @property
+    def sends_mail(self) -> bool:
+        return bool(self.smtp_host or self.mail_dir)
 
     @property
     def database_url(self) -> URL:

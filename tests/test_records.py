@@ -132,7 +132,9 @@ def test_a_record_in_use_is_kept(manager: Api) -> None:
 def test_every_route_needs_a_session(client: TestClient) -> None:
     """Taken from the API's own description, so a route added later is covered."""
     open_to_all = {"/api/v1/auth/authenticate", "/api/v1/auth/refresh-token", "/api/v1/auth/logout",
-                   "/api/v1/auth/passkey/options", "/api/v1/auth/passkey/authenticate", "/health"}
+                   "/api/v1/auth/passkey/options", "/api/v1/auth/passkey/authenticate", "/health",
+                   "/api/v1/auth/password-reset", "/api/v1/auth/password-reset/check",
+                   "/api/v1/auth/password-reset/complete"}
     checked = 0
     for path, methods in app.openapi()["paths"].items():
         for method in methods:

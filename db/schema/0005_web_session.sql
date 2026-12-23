@@ -1,5 +1,5 @@
--- Browsers signed in to the website (app/web/session.py).  The last migration, so that an app without the website
--- leaves it out.
+-- Browsers signed in to the website (app/web/session.py).  An app made without the website has no 0005, and its 0006
+-- follows 0004.
 CREATE TABLE web_session (
     id          bigint       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id     integer      NOT NULL REFERENCES application_user (id) ON DELETE CASCADE,

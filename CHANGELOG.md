@@ -7,6 +7,18 @@ User-facing notes for each release are in `release_notes/`.
 
 ## [Unreleased]
 
+### Added
+
+- Setting a new password from a link sent by email, through the API (`/auth/password-reset`) and on the website.
+  Asking says nothing of whether the address is known, the link works once and for 30 minutes, and using it ends every session of the user's.
+- `app/core/mail.py`, which sends email by SMTP, or in development writes it to files in `MAIL_DIR`.
+- Migration `0006`, with the `password_reset` table.
+- `bin/new-app --api-only` links the migration after the website's to the one before it, and its test checks the chain.
+
+### Fixed
+
+- The website's buttons are all in title case, as the React app's are.
+
 ## [0.1.0] - 2026-12-19
 
 ### Added

@@ -82,6 +82,11 @@ for path in target.rglob("*"):
             text = re.sub(r" +# website\n", "\n", text)
         path.write_text(text)
 
+# Without the website's migration, the next follows the one before it.
+if args.api_only:
+    edit("db/alembic/versions/0006_password_reset.py", lambda text: re.sub(
+        r'down_revision = "0005".*', 'down_revision = "0004"', text, count=1))
+
 # ----- Give it its own name and ports
 
 version = tomllib.loads((HERE / "pyproject.toml").read_text())["project"]["version"]

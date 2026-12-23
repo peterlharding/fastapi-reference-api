@@ -7,13 +7,14 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Cookie, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Body, Cookie, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 from sqlalchemy.orm import Session
 
 from app.api.deps import Bearer, CurrentUser, read_session, require_same_origin
-from app.auth import passkeys, refresh, signin, throttle, tokens
+from app.auth import passkeys, refresh, reset, signin, throttle, tokens
 from app.auth.passwords import MAX_LENGTH
+from app.core import mail
 from app.core.config import get_settings
 from app.db.session import Db
 from app.identity import APP_SLUG
@@ -53,6 +54,23 @@ class ChangePassword(_In):
 
 class ConfirmPassword(_In):
     current_password: Password
+
+
+class ResetRequest(_In):
+    email: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=255, pattern=r"^[^@\s]+@[^@\s]+$"), no_nul]
+
+
+class ResetToken(_In):
+    token: Annotated[str, StringConstraints(max_length=100)]
+
+
+class Reset(ResetToken):
+    new_password: SecretStr
+
+
+class ResetFor(BaseModel):
+    username: str
 
 
 class PasskeySignIn(_In):
@@ -213,6 +231,28 @@ def change_password(body: ChangePassword, request: Request, response: Response, 
     signin.change_password(db, user, body.current_password.get_secret_value(), body.new_password.get_secret_value(),
                            throttle.client_address(request))
     return _start_session(db, response, user, in_cookie=bool(cookie))
+
+
+# ----- A forgotten password
+
+
+@router.post("/password-reset", status_code=202)
+def request_password_reset(body: ResetRequest, request: Request, db: Db, background: BackgroundTasks) -> None:
+    """Email a link to set a new password.  The answer is the same whether or not the address is known."""
+    for email in reset.request(db, body.email, throttle.client_address(request)):
+        background.add_task(mail.send, email)
+
+
+@router.post("/password-reset/check")
+def check_password_reset(body: ResetToken, request: Request, db: Db) -> ResetFor:
+    """Whom a link is for, if it still works."""
+    return ResetFor(username=reset.check(db, body.token, throttle.client_address(request)).username)
+
+
+@router.post("/password-reset/complete", status_code=204)
+def complete_password_reset(body: Reset, request: Request, db: Db) -> None:
+    """Set the new password.  Every session of the user's is over, and they sign in with it."""
+    reset.complete(db, body.token, body.new_password.get_secret_value(), throttle.client_address(request))
 
 
 # ----- Passkeys
