@@ -7,6 +7,8 @@ User-facing notes for each release are in `release_notes/`.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Added
 
 - Setting a new password from a link sent by email, through the API (`/auth/password-reset`) and on the website.
@@ -39,6 +41,7 @@ User-facing notes for each release are in `release_notes/`.
 
 - The empty repository.
 
-[Unreleased]: https://github.com/peterlharding/fastapi-reference-api/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/peterlharding/fastapi-reference-api/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/peterlharding/fastapi-reference-api/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/peterlharding/fastapi-reference-api/compare/v0.0.0...v0.1.0
 [0.0.0]: https://github.com/peterlharding/fastapi-reference-api/releases/tag/v0.0.0
